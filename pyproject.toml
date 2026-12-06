@@ -1,0 +1,54 @@
+[project]
+name = "qubo-solvers"
+version = "0.1.0"
+description = "QUBO/Ising solvers behind a common interface"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["numpy>=2.3", "scipy>=1.15"]
+
+[project.optional-dependencies]
+# torch: simulated bifurcation, MFA, SBQA, parallel tempering. No index is pinned here: the
+# project that depends on qubo-solvers chooses its torch build (CPU, CUDA, ROCm).
+torch = ["torch>=2.5", "tqdm>=4.66"]
+# dwave: dimod samplers (tabu, steepest descent, ...) and dwave-hybrid workflows as solvers.
+dwave = ["dimod>=0.12.21", "dwave-samplers>=1.9.0", "dwave-hybrid>=0.6.17"]
+
+[build-system]
+requires = ["scikit-build-core==0.11.6"]
+build-backend = "scikit_build_core.build"
+
+# CMakeLists.txt compiles the C++ annealer (src/qubo_solvers/annealer/native) into
+# qubo_solvers/annealer/_core; the C++ sources themselves stay out of the wheel.
+[tool.scikit-build]
+cmake.build-type = "Release"
+wheel.packages = ["src/qubo_solvers"]
+wheel.exclude = ["qubo_solvers/annealer/native/**"]
+
+[tool.scikit-build.cmake.define]
+BUILD_TESTING = "OFF"
+
+# Editable installs (uv sync in this repository, or an editable path dependency) also build the
+# C++ tests and the native benchmark and keep the CMake build in build/<wheel tag>/;
+# tests/test_annealer_native.py runs the tests from there. Other installs build only the
+# extension, in a temporary directory. The build is not incremental: scikit-build-core clears the
+# build directory whenever the isolated build environment is new, which under uv is every build.
+[[tool.scikit-build.overrides]]
+if.state = "editable"
+build-dir = "build/{wheel_tag}"
+cmake.define.BUILD_TESTING = "ON"
+
+[tool.uv]
+# uv sync / uv run rebuild when native sources change, not only pyproject.
+cache-keys = [
+  { file = "pyproject.toml" },
+  { file = "CMakeLists.txt" },
+  { file = "src/qubo_solvers/annealer/native/**/*" },
+  { file = "tests/native/**/*" },
+  { file = "benchmarks/**/*" },
+  # the annealer's CMake options, read from the environment (CMakeLists.txt)
+  { env = "QS_OPENMP" },
+  { env = "QS_NATIVE_ARCH" },
+  { env = "QS_SANITIZERS" },
+  { env = "QS_PREFETCH_LOCALITY" },
+  { env = "QS_TRIANGLE_PREFETCH_DISTANCE" },
+]

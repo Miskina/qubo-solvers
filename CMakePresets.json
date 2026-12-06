@@ -1,0 +1,110 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "release",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "Python_EXECUTABLE": "${sourceDir}/.venv/bin/python"
+      }
+    },
+    {
+      "name": "debug",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "sanitizer",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/sanitizer",
+      "cacheVariables": {
+        "QS_SANITIZERS": "ON",
+        "QS_PYTHON": "OFF",
+        "QS_OPENMP": "OFF"
+      }
+    },
+    {
+      "name": "serial",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/serial",
+      "cacheVariables": {
+        "QS_OPENMP": "OFF"
+      }
+    },
+    {
+      "name": "native-experiments",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/native-experiments",
+      "cacheVariables": {
+        "QS_PYTHON": "OFF",
+        "QS_NATIVE_ARCH": "ON",
+        "QS_VECTOR_REPORT": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "debug",
+      "configurePreset": "debug"
+    },
+    {
+      "name": "sanitizer",
+      "configurePreset": "sanitizer"
+    },
+    {
+      "name": "serial",
+      "configurePreset": "serial"
+    },
+    {
+      "name": "native-experiments",
+      "configurePreset": "native-experiments"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "debug",
+      "configurePreset": "debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "sanitizer",
+      "configurePreset": "sanitizer",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "serial",
+      "configurePreset": "serial",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "native-experiments",
+      "configurePreset": "native-experiments",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}
