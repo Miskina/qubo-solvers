@@ -1,4 +1,4 @@
-"""Simulated bifurcation quantum annealing (SBQA; Pawłowski et al., arXiv:2604.01050; formal_models literature/simulated-bifurcation/2026-sbqa.md).
+"""Simulated bifurcation quantum annealing (SBQA; Pawłowski et al., arXiv:2604.01050; literature/2026-sbqa.md).
 
 R replicas of a discrete-SB trajectory coupled along the replica index by the Suzuki-Trotter coupling of simulated
 quantum annealing. Written in the conventions of sb.py: E(s) = s.J.s + h.s, coupling K = J + J^T (zero diagonal),

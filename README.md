@@ -21,6 +21,9 @@ Energies in a `Solution` are always recomputed in float64 by `interface.qubo_ene
 | `SA` | `annealer` | C++ simulated annealing (OpenMP over runs) | – |
 | `SB` | `sb` | ballistic / discrete simulated bifurcation, heated SB | `torch` extra |
 | `MFA` | `mfa` | mean-field annealing | `torch` extra |
+| `GbSB` | `sb_feedback` | generalized bSB: a pump per spin with feedback (Goto et al. 2026) | `torch` extra |
+| `GgSB` | `sb_feedback` | globally guided SB: trajectories pulled to a shared best point (Xiao et al. 2026) | `torch` extra |
+| `AHC`, `CAC` | `sb_feedback` | dSB with amplitude heterogeneity correction / chaotic amplitude control | `torch` extra |
 | `SBQA` | `sbqa` | simulated bifurcation quantum annealing | `torch` extra |
 | `PT` | `pt` | parallel tempering | `torch` extra |
 | `Tabu`, `SteepestDescent`, `Neal`, `Random`, `TreeDecomposition`, `Exact` | `dimod_adapter` | dwave-samplers / dimod | `dwave` extra |
@@ -54,6 +57,7 @@ src/qubo_solvers/         the Python package (interface, schedules, one module o
 tests/                    Python tests (unittest); test_annealer_native.py runs the C++ tests
   native/                 C++ tests
 benchmarks/               C++ benchmark of the annealer
+literature/               notes on the papers behind the SB variants
 ```
 
 ## Development

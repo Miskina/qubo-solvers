@@ -9,7 +9,7 @@ instead of > 1. Each run evolves num_samples trajectories as the columns of an
 (n, num_samples) matrix.
 
 heat > 0 gives heated SB (HbSB/HdSB; T. Kanao and H. Goto, Commun. Phys. 5, 153 (2022), Methods eqs. 16-22;
-formal_models literature/simulated-bifurcation/2022-heated-sb.md): after the wall, p += delta_t * heat * p_old with p_old the momentum at the start of
+literature/2022-heated-sb.md): after the wall, p += delta_t * heat * p_old with p_old the momentum at the start of
 the step (anti-damping, so particles stopped at a wall move again). The paper's values are heat = 0.5 (HbSB) and
 0.06 (HdSB). heat = 0 (default) is the unchanged plain SB.
 

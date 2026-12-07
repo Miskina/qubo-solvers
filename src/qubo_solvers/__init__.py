@@ -9,6 +9,7 @@ Solution (states, energies, info). The Solver classes are importable from here; 
 |---|---|---|
 | SA | annealer (C++ simulated annealing) | - |
 | SB, MFA, SBQA, PT | sb, mfa, sbqa, pt | extra `torch` |
+| GbSB, GgSB, AHC, CAC | sb_feedback (SB with per-spin feedback or swarm coupling) | extra `torch` |
 | Tabu, SteepestDescent, Neal, Random, TreeDecomposition, Exact, DimodSolver, HybridSolver, QbsolvTabu | dimod_adapter | extra `dwave` |
 """
 from importlib import import_module
@@ -19,6 +20,7 @@ __all__ = ["Solution", "Solver", "qubo_energy"]
 
 _SOLVERS = {
     "SA": "annealer", "SB": "sb", "MFA": "mfa", "SBQA": "sbqa", "PT": "pt",
+    **dict.fromkeys(("GbSB", "GgSB", "AHC", "CAC"), "sb_feedback"),
     **dict.fromkeys(("Tabu", "SteepestDescent", "Neal", "Random", "TreeDecomposition", "Exact", "DimodSolver",
                      "HybridSolver", "QbsolvTabu", "as_sampler"), "dimod_adapter"),
 }
