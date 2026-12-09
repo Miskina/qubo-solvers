@@ -163,3 +163,37 @@ class TimeLimitTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class RecordStatesTests(unittest.TestCase):
+    """record_states_at: the states after chosen sweeps, recorded by the per-sweep callback."""
+
+    def test_recorded_states(self):
+        rng = np.random.default_rng(3)
+        n = 14
+        U = np.triu(rng.normal(size=(n, n)), 1)
+        Q, h = U + U.T, rng.normal(size=n)
+
+        def energy(Z):
+            Z = Z.astype(float)
+            return np.einsum("ri,ij,rj->r", Z, Q, Z) + Z @ h
+
+        for storage in ("packed", "byte"):
+            for Qin in (Q, csr_array(Q)):
+                for threads in (1, 4):
+                    kw = dict(num_runs=40, num_sweeps=60, master_seed=11, T_start=4.0, T_end=0.02,
+                              threads=threads, state_storage=storage, record=True)
+                    r = anneal(Qin, h, record_states_at=[60, 0, 30, 45, 45], **kw)
+                    base = anneal(Qin, h, **kw)
+                    self.assertEqual(sorted(r.states_at), [0, 30, 45, 60])
+                    np.testing.assert_array_equal(r.states_at[60], r.states)        # the last sweep: final states
+                    for t, Z in r.states_at.items():                               # energies: the trace's rows
+                        np.testing.assert_allclose(energy(Z), r.energies[t], atol=1e-4)
+                    np.testing.assert_array_equal(r.states, base.states)           # recording changes nothing
+                    self.assertIsNone(base.states_at)
+
+    def test_invalid(self):
+        Q, h = np.zeros((3, 3)), np.ones(3)
+        with self.assertRaises(AssertionError):
+            anneal(Q, h, num_sweeps=10, record_states_at=[11])
+        with self.assertRaises(AssertionError):
+            anneal(Q, h, num_sweeps=10, record_states_at=[5], time_limit=1.0)

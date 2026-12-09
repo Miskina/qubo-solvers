@@ -82,6 +82,7 @@ class AnnealResult(NamedTuple):
     final_energies: np.ndarray
     energies: np.ndarray | None
     stats: dict
+    states_at: dict | None = None   # record_states_at: sweep -> [num_runs, n] states after that sweep (0: initial)
 
 
 def _initial(states):
@@ -104,6 +105,7 @@ def _run(
     record,
     energy_trace,
     trace_path,
+    record_states_at=None,
 ):
     num_runs, num_sweeps = options["num_runs"], options["num_sweeps"]
     num_variables = len(bias)
@@ -139,6 +141,14 @@ def _run(
         )
     states = np.empty((num_runs, num_variables), dtype=np.uint8)
     final = trace[-1] if trace is not None else np.empty(num_runs, dtype=np.float64)
+    slots = snapshots = sweeps = None
+    if record_states_at is not None:
+        assert not limited, "time_limit needs no recorded states"
+        sweeps = np.unique(np.asarray(record_states_at, dtype=np.int64))
+        assert sweeps.size and sweeps[0] >= 0 and sweeps[-1] <= num_sweeps, "record_states_at must lie in 0..num_sweeps"
+        slots = np.full(num_sweeps + 1, -1, dtype=np.int64)
+        slots[sweeps] = np.arange(sweeps.size)
+        snapshots = np.empty((sweeps.size, num_runs, num_variables), dtype=np.uint8)
     stats = _core.run(
         kind,
         input_data,
@@ -149,12 +159,14 @@ def _run(
         trace,
         states,
         final,
+        *(() if snapshots is None else (slots, snapshots)),
     )
     if isinstance(trace, np.memmap):
         trace.flush()
     if limited and "sweeps_done" not in stats:
         raise RuntimeError("the installed qubo_solvers.annealer._core has no time_limit; rebuild qubo-solvers")
-    return AnnealResult(states, final, trace, stats)
+    states_at = None if snapshots is None else {int(t): snapshots[i] for i, t in enumerate(sweeps)}
+    return AnnealResult(states, final, trace, stats, states_at)
 
 
 def anneal(
@@ -176,6 +188,7 @@ def anneal(
     trace_path=None,
     run_start=0,
     time_limit=math.inf,
+    record_states_at=None,
 ):
     """Run SA to completion. Native code holds one scratch state per worker.
 
@@ -183,7 +196,10 @@ def anneal(
     energies in RAM. trace_path writes a new disk-backed .npy trace instead;
     energy_trace accepts a caller-owned writable array or memory map. Final
     energies share the last trace row. Final binary states are always returned;
-    bit history is never retained.
+    bit history is not retained, except at the sweeps in record_states_at
+    (0 = the initial states, num_sweeps = the final ones): result.states_at
+    maps each such sweep to the [num_runs, n] states after it. Not with
+    time_limit.
     time_limit (seconds from the start of the native call; infinite: none,
     checked either way): a worker checks it before each run and every
     max(1, 1024 / n) sweeps; past it, the run in progress ends at its current
@@ -250,6 +266,7 @@ def anneal(
         record,
         energy_trace,
         trace_path,
+        record_states_at,
         )
 
 
@@ -271,6 +288,7 @@ def anneal_triangle(
     trace_path=None,
     run_start=0,
     time_limit=math.inf,
+    record_states_at=None,
 ):
     """Run with strict lower pair coefficients c=2Q and biases h+diag(Q)."""
     options = _options(
@@ -302,6 +320,7 @@ def anneal_triangle(
         record,
         energy_trace,
         trace_path,
+        record_states_at,
         )
 
 

@@ -1,6 +1,7 @@
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
 
+#include <algorithm>
 #include <concepts>
 #include <cstring>
 #include <energy.hpp>
@@ -268,9 +269,12 @@ DenseMatrix<R> dense_matrix(PyObject* input, const Buffer& h)
 
 // The front-end chooses a concrete kernel once. No representation switches
 // occur inside proposals, neighbor updates, or state accesses.
+// Snapshots: snap_slot[step] (step 0..num_sweeps) is the slot a step's states go to, or -1; snaps is
+// [slots, num_runs, num_variables] bytes. Both null when no snapshot was requested.
 template <annealer::State StateType, QuboMatrix Matrix>
 RunStats execute(Matrix matrix, Options options, double* trace, uint8_t* states,
-                 double* final, const uint8_t* initial)
+                 double* final, const uint8_t* initial, const int64_t* snap_slot,
+                 uint8_t* snaps)
 {
     const size_t num_variables = matrix.num_variables();
     const auto   on_finish =
@@ -284,15 +288,28 @@ RunStats execute(Matrix matrix, Options options, double* trace, uint8_t* states,
         }
     };
     RunStats stats;
-    Py_BEGIN_ALLOW_THREADS if (trace)
+    Py_BEGIN_ALLOW_THREADS if (trace || snaps)
     {
-        const auto on_energy = [=, &matrix](size_t run, size_t step,
+        const auto on_sample = [=, &matrix](size_t run, size_t step,
                                             const StateType& state) noexcept
         {
-            trace[step * options.num_runs + run] =
-                compute_energy(matrix, state);
+            if (trace)
+            {
+                trace[step * options.num_runs + run] =
+                    compute_energy(matrix, state);
+            }
+            if (snaps && snap_slot[step] >= 0)
+            {
+                uint8_t* out =
+                    snaps + (size_t(snap_slot[step]) * options.num_runs + run) *
+                                num_variables;
+                for (size_t i = 0; i < num_variables; ++i)
+                {
+                    out[i] = state.get(i);
+                }
+            }
         };
-        stats = annealer::anneal<Matrix, StateType>(matrix, options, on_energy,
+        stats = annealer::anneal<Matrix, StateType>(matrix, options, on_sample,
                                                     on_finish, initial);
     }
     else
@@ -306,40 +323,45 @@ RunStats execute(Matrix matrix, Options options, double* trace, uint8_t* states,
 template <std::floating_point Real, annealer::State StateType>
 RunStats select_matrix(const char* kind, PyObject* input, const Buffer& h,
                        Options options, double* trace, uint8_t* states,
-                       double* final, const uint8_t* initial)
+                       double* final, const uint8_t* initial,
+                       const int64_t* snap_slot, uint8_t* snaps)
 {
     if (std::strcmp(kind, "csr") == 0)
     {
         return execute<StateType>(csr_matrix<Real>(input, h), options, trace,
-                                  states, final, initial);
+                                  states, final, initial, snap_slot, snaps);
     }
     if (std::strcmp(kind, "dense_full") == 0)
     {
         return execute<StateType>(dense_matrix<Real>(input, h), options, trace,
-                                  states, final, initial);
+                                  states, final, initial, snap_slot, snaps);
     }
     if (std::strcmp(kind, "triangle") == 0)
     {
         return execute<StateType>(triangle_matrix<Real>(input, h, true),
-                                  options, trace, states, final, initial);
+                                  options, trace, states, final, initial,
+                                  snap_slot, snaps);
     }
     QS_ASSERT(std::strcmp(kind, "dense") == 0, "Unknown matrix kind");
     return execute<StateType>(triangle_matrix<Real>(input, h, false), options,
-                              trace, states, final, initial);
+                              trace, states, final, initial, snap_slot, snaps);
 }
 
 template <std::floating_point Real>
 RunStats select_state(bool packed, const char* kind, PyObject* input,
                       const Buffer& h, Options options, double* trace,
-                      uint8_t* states, double* final, const uint8_t* initial)
+                      uint8_t* states, double* final, const uint8_t* initial,
+                      const int64_t* snap_slot, uint8_t* snaps)
 {
     if (packed)
     {
         return select_matrix<Real, PackedState>(kind, input, h, options, trace,
-                                                states, final, initial);
+                                                states, final, initial,
+                                                snap_slot, snaps);
     }
     return select_matrix<Real, ByteState>(kind, input, h, options, trace,
-                                          states, final, initial);
+                                          states, final, initial, snap_slot,
+                                          snaps);
 }
 
 PyObject* run(PyObject*, PyObject* args)
@@ -353,8 +375,11 @@ PyObject* run(PyObject*, PyObject* args)
     PyObject*   trace;
     PyObject*   states;
     PyObject*   final;
-    if (!PyArg_ParseTuple(args, "sOOsOOOOO", &kind, &input, &bias, &precision,
-                          &options, &initial, &trace, &states, &final))
+    PyObject*   snap_slots = Py_None;
+    PyObject*   snapshots  = Py_None;
+    if (!PyArg_ParseTuple(args, "sOOsOOOOO|OO", &kind, &input, &bias, &precision,
+                          &options, &initial, &trace, &states, &final,
+                          &snap_slots, &snapshots))
     {
         return nullptr;
     }
@@ -395,6 +420,37 @@ PyObject* run(PyObject*, PyObject* args)
             state_buffer.view().itemsize == 1,
         "Invalid state shape");
     state_data       = static_cast<uint8_t*>(state_buffer.view().buf);
+    // Snapshots of the states at chosen sweeps (both buffers or neither).
+    QS_ASSERT((snap_slots == Py_None) == (snapshots == Py_None),
+                    "Snapshots need both the slot table and the buffer");
+    QS_ASSERT(snapshots == Py_None || std::isinf(o.time_limit),
+                    "time_limit needs no snapshots");
+    Buffer slot_buffer =
+        Buffer::make(snap_slots == Py_None ? final : snap_slots);
+    Buffer snap_buffer =
+        Buffer::make(snapshots == Py_None ? final : snapshots,
+                     snapshots != Py_None);
+    const int64_t* slot_data = nullptr;
+    uint8_t*       snap_data = nullptr;
+    if (snapshots != Py_None)
+    {
+        QS_ASSERT(slot_buffer.size() == o.num_sweeps + 1 &&
+                            slot_buffer.view().itemsize == 8,
+                        "Invalid snapshot slot table");
+        slot_data = static_cast<const int64_t*>(slot_buffer.view().buf);
+        int64_t slots = 0;
+        for (size_t t = 0; t <= o.num_sweeps; ++t)
+        {
+            slots = std::max<int64_t>(slots, slot_data[t] + 1);
+        }
+        QS_ASSERT(snap_buffer.view().ndim == 3 &&
+                            snap_buffer.view().shape[0] == slots &&
+                            size_t(snap_buffer.view().shape[1]) == o.num_runs &&
+                            size_t(snap_buffer.view().shape[2]) == h.size() &&
+                            snap_buffer.view().itemsize == 1,
+                        "Invalid snapshot shape");
+        snap_data = static_cast<uint8_t*>(snap_buffer.view().buf);
+    }
     PyObject* packed = PyDict_GetItemString(options, "packed");
     QS_ASSERT(packed && PyBool_Check(packed), "Invalid state kind");
     const uint8_t* initial_data = init.empty() ? nullptr : init.data();
@@ -402,9 +458,11 @@ PyObject* run(PyObject*, PyObject* args)
     const RunStats stats =
         std::strcmp(precision, "float32") == 0
             ? select_state<float>(use_packed, kind, input, h, o, trace_data,
-                                  state_data, final_data, initial_data)
+                                  state_data, final_data, initial_data,
+                                  slot_data, snap_data)
             : select_state<double>(use_packed, kind, input, h, o, trace_data,
-                                   state_data, final_data, initial_data);
+                                   state_data, final_data, initial_data,
+                                   slot_data, snap_data);
     return Py_BuildValue(
         "{s:K,s:d,s:d,s:i,s:K,s:K,s:K}", "working_memory_bytes",
         static_cast<unsigned long long>(stats.working_memory_bytes),
