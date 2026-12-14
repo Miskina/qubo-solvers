@@ -1,4 +1,4 @@
-"""The C++ tests of the annealer (tests/native/*.cpp).
+"""The C++ tests (tests/native/*.cpp): the annealer and the tabu search.
 
 An editable install (uv sync) builds them next to the extension in build/<wheel tag>/ (pyproject:
 tool.scikit-build.overrides) and rebuilds them when the native sources change. Skipped when they
@@ -26,6 +26,9 @@ class NativeTests(unittest.TestCase):
 
     def test_variants(self):
         self.run_binary("test_variants")
+
+    def test_tabu(self):
+        self.run_binary("test_tabu")
 
 
 if __name__ == "__main__":

@@ -35,7 +35,7 @@
 #include <xmmintrin.h>
 #endif
 
-namespace annealer
+namespace qs
 {
 inline constexpr int    prefetch_locality         = QS_PREFETCH_LOCALITY;
 inline constexpr size_t triangle_prefetch_distance = QS_TRIANGLE_PREFETCH_DISTANCE;
@@ -56,4 +56,4 @@ inline void prefetch_read(const void* address) noexcept
     (void)address;
 #endif
 }
-}  // namespace annealer
+}  // namespace qs

@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <span>
 
-namespace annealer
+namespace qs
 {
 // Matrices store pair coefficients c_ij=2Q_ij and effective biases separately.
 // Visitors enumerate nonzero off-diagonal neighbors in ascending variable
@@ -100,4 +100,4 @@ concept TriangularRowMatrix =
             matrix.upper_coefficient(i, j)
         } noexcept -> std::same_as<typename T::real_type>;
     };
-}  // namespace annealer
+}  // namespace qs

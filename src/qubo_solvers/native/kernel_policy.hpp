@@ -4,7 +4,7 @@
 #include <concepts>
 #include <type_traits>
 
-namespace annealer
+namespace qs
 {
 enum class Traversal
 {
@@ -98,4 +98,4 @@ concept AnnealingPolicy =
                                detail::NeighborAccess,
                                detail::SegmentedAccess>>;
     };
-}  // namespace annealer
+}  // namespace qs

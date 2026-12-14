@@ -6,7 +6,7 @@
 #include <span>
 #include <state.hpp>
 
-namespace annealer
+namespace qs
 {
 
 template <typename Updater, std::floating_point Real, State StateType>
@@ -205,4 +205,4 @@ auto local_field(const Matrix& matrix, size_t i,
     return detail::local_field_impl(matrix, i, state,
                                     typename Policy::access_type{});
 }
-}  // namespace annealer
+}  // namespace qs

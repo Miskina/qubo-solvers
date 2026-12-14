@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <utility>
 
-namespace annealer
+namespace qs
 {
 // A variadic placeholder for any optional hook. It has no state or work.
 struct NoOp
@@ -33,4 +33,4 @@ concept SampleCallback =
 // Called once with the final state of each run.
 template <class Callback, class StateType>
 concept FinishCallback = CallbackFor<Callback, size_t, const StateType&>;
-}  // namespace annealer
+}  // namespace qs

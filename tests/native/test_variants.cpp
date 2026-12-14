@@ -7,9 +7,10 @@
 
 #include <energy.hpp>
 #include <problem.hpp>
-#include <solver.hpp>
-using namespace annealer;
-using namespace annealer::experiment;
+#include <annealer/solver.hpp>
+using namespace qs;
+using namespace qs::annealer;
+using namespace qs::experiment;
 static_assert(QuboMatrix<CSRMatrix<float>>);
 static_assert(SegmentedMatrix<DenseMatrix<float>>);
 static_assert(SegmentedMatrix<BlockedMatrix<double>>);
@@ -22,9 +23,9 @@ static_assert(AnnealingPolicy<KernelPolicy<>>);
 static_assert(!AnnealingPolicy<UpdatePolicy<MultiplyAdd::separate>>);
 static_assert(!AnnealingPolicy<int>);
 static_assert(
-    std::same_as<KernelPolicy<>::access_type, detail::NeighborAccess>);
+    std::same_as<KernelPolicy<>::access_type, qs::detail::NeighborAccess>);
 static_assert(std::same_as<KernelPolicy<Traversal::row_access>::access_type,
-                           detail::SegmentedAccess>);
+                           qs::detail::SegmentedAccess>);
 
 struct ThrowingUpdater
 {

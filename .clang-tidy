@@ -1,3 +1,3 @@
 Checks: '-*,readability-isolate-declaration'
 WarningsAsErrors: 'readability-isolate-declaration'
-HeaderFilterRegex: '.*/(src/qubo_solvers/annealer/native|benchmarks|tests/native)/.*'
+HeaderFilterRegex: '.*/(src/qubo_solvers/native|benchmarks|tests/native)/.*'

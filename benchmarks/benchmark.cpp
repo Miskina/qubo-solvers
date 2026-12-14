@@ -11,11 +11,12 @@
 #include <mapped_trace.hpp>
 #include <memory>
 #include <problem.hpp>
-#include <solver.hpp>
+#include <annealer/solver.hpp>
 #include <string>
 
-using namespace annealer;
-using namespace annealer::experiment;
+using namespace qs;
+using namespace qs::annealer;
+using namespace qs::experiment;
 #ifndef QS_EXPERIMENT_FLAGS
 #define QS_EXPERIMENT_FLAGS "unknown"
 #endif

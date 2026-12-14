@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace annealer
+namespace qs
 {
 template <class T>
 concept State = std::constructible_from<T, size_t> &&
@@ -89,4 +89,4 @@ class ByteState
    private:
     std::vector<uint8_t> m_values;
 };
-}  // namespace annealer
+}  // namespace qs

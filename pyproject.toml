@@ -17,12 +17,12 @@ dwave = ["dimod>=0.12.21", "dwave-samplers>=1.9.0", "dwave-hybrid>=0.6.17"]
 requires = ["scikit-build-core==0.11.6"]
 build-backend = "scikit_build_core.build"
 
-# CMakeLists.txt compiles the C++ annealer (src/qubo_solvers/annealer/native) into
-# qubo_solvers/annealer/_core; the C++ sources themselves stay out of the wheel.
+# CMakeLists.txt compiles the C++ solvers (src/qubo_solvers/native) into the extension
+# qubo_solvers/_native; the C++ sources themselves stay out of the wheel.
 [tool.scikit-build]
 cmake.build-type = "Release"
 wheel.packages = ["src/qubo_solvers"]
-wheel.exclude = ["qubo_solvers/annealer/native/**"]
+wheel.exclude = ["qubo_solvers/native/**"]
 
 [tool.scikit-build.cmake.define]
 BUILD_TESTING = "OFF"
@@ -42,7 +42,7 @@ cmake.define.BUILD_TESTING = "ON"
 cache-keys = [
   { file = "pyproject.toml" },
   { file = "CMakeLists.txt" },
-  { file = "src/qubo_solvers/annealer/native/**/*" },
+  { file = "src/qubo_solvers/native/**/*" },
   { file = "tests/native/**/*" },
   { file = "benchmarks/**/*" },
   # the annealer's CMake options, read from the environment (CMakeLists.txt)

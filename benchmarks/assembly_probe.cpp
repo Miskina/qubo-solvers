@@ -1,7 +1,8 @@
 // Inspection wrappers only: preserve names while compiling the actual helpers.
 #include <updates.hpp>
 
-using namespace annealer;
+using namespace qs;
+using namespace qs::annealer;
 #define UPDATE_PROBE(NAME, STATE, MODE)                                       \
     extern "C" __attribute__((noinline)) void NAME(                           \
         const float* coefficients, size_t count, size_t first, size_t stride, \
@@ -15,7 +16,7 @@ using namespace annealer;
         const float* coefficients, size_t count, size_t first, size_t stride, \
         const STATE& state) noexcept                                          \
     {                                                                         \
-        return detail::reduced_field(coefficients, count, first, 1, state);   \
+        return qs::detail::reduced_field(coefficients, count, first, 1, state);   \
     }
 UPDATE_PROBE(packed_exact_update, PackedState, separate)
 UPDATE_PROBE(byte_exact_update, ByteState, separate)

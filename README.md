@@ -19,6 +19,7 @@ Energies in a `Solution` are always recomputed in float64 by `interface.qubo_ene
 | Solver | Module | Algorithm | Needs |
 |---|---|---|---|
 | `SA` | `annealer` | C++ simulated annealing (OpenMP over runs) | – |
+| `TabuSearch` | `tabu` | C++ one-flip tabu search with restarts, stopped by a number of moves; reproducible, and a run of N moves is the prefix of every longer one (OpenMP over runs) | – |
 | `SB` | `sb` | ballistic / discrete simulated bifurcation, heated SB | `torch` extra |
 | `MFA` | `mfa` | mean-field annealing | `torch` extra |
 | `GbSB` | `sb_feedback` | generalized bSB: a pump per spin with feedback (Goto et al. 2026) | `torch` extra |
@@ -26,7 +27,7 @@ Energies in a `Solution` are always recomputed in float64 by `interface.qubo_ene
 | `AHC`, `CAC` | `sb_feedback` | dSB with amplitude heterogeneity correction / chaotic amplitude control | `torch` extra |
 | `SBQA` | `sbqa` | simulated bifurcation quantum annealing | `torch` extra |
 | `PT` | `pt` | parallel tempering | `torch` extra |
-| `Tabu`, `SteepestDescent`, `Neal`, `Random`, `TreeDecomposition`, `Exact` | `dimod_adapter` | dwave-samplers / dimod | `dwave` extra |
+| `Tabu`, `SteepestDescent`, `Neal`, `Random`, `TreeDecomposition`, `Exact` | `dimod_adapter` | dwave-samplers / dimod (`Tabu` stops on a time) | `dwave` extra |
 | `DimodSolver(sampler)`, `HybridSolver(workflow)`, `QbsolvTabu` | `dimod_adapter` | any dimod sampler / dwave-hybrid workflow | `dwave` extra |
 
 `dimod_adapter.as_sampler(solver)` goes the other way: any `Solver` as a `dimod.Sampler`.
@@ -49,12 +50,16 @@ selects its torch build (CPU, CUDA, ROCm) with its own `tool.uv.sources`.
 
 ```
 pyproject.toml            one distribution, built by scikit-build-core
-CMakeLists.txt            builds the annealer extension, the C++ tests and the native benchmark
+CMakeLists.txt            builds the native extension, the C++ tests and the native benchmark
 CMakePresets.json         release, debug, sanitizer, serial, native-experiments
 src/qubo_solvers/         the Python package (interface, schedules, one module or folder per solver)
-  annealer/               the C++ annealer: __init__.py (Python side); _core*.so is built into it
-    native/               its C++ sources and vendor/pcg (not shipped in the wheel)
-tests/                    Python tests (unittest); test_annealer_native.py runs the C++ tests
+  _native*.so             the one C++ extension (built): a function per native solver
+  annealer/, tabu/        the native solvers' Python side
+  native/                 the C++ sources, not shipped in the wheel; the include root
+    *.hpp, matrices/      shared: matrices, states, gain updates, runs.hpp (the parallel run driver),
+                          python.hpp (buffers, options, dispatch), module.cpp (the extension), vendor/pcg
+    annealer/, tabu/      each solver's core and its Python binding
+tests/                    Python tests (unittest); test_native.py runs the C++ tests
   native/                 C++ tests
 benchmarks/               C++ benchmark of the annealer
 literature/               notes on the papers behind the SB variants

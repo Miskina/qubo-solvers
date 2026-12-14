@@ -3,7 +3,7 @@
 #include <utility>
 #include <vector>
 
-namespace annealer
+namespace qs
 {
 template <std::floating_point Real>
 class DenseMatrix
@@ -75,4 +75,4 @@ class DenseMatrix
     std::vector<Real> m_bias;
     std::vector<Real> m_values;
 };
-}  // namespace annealer
+}  // namespace qs

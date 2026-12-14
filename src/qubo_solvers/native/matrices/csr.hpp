@@ -3,7 +3,7 @@
 #include <utility>
 #include <vector>
 
-namespace annealer
+namespace qs
 {
 template <std::floating_point Real>
 class CSRMatrix
@@ -94,4 +94,4 @@ class CSRMatrix
     std::vector<row_offset_t>   m_offsets;
     std::vector<column_index_t> m_columns;
 };
-}  // namespace annealer
+}  // namespace qs

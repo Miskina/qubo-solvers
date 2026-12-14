@@ -2,13 +2,14 @@
 #include <pcg_basic.h>
 
 #include <assertions.hpp>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <prefetch.hpp>
 #include <string_view>
 
-namespace annealer
+namespace qs
 {
 
 constexpr inline uint64_t child_seed(uint64_t master, uint64_t id) noexcept
@@ -36,36 +37,13 @@ inline size_t triangle_size(size_t n) noexcept
     return checked_product(n, n ? n - 1 : 0) / 2;
 }
 
-struct Options
+// Seconds since `start`: run times and the time limits.
+inline double elapsed(std::chrono::steady_clock::time_point start) noexcept
 {
-    size_t   num_runs   = 32;
-    size_t   num_sweeps = 1000;
-    uint64_t seed       = 0;
-    double   t_start    = 10;
-    double   t_end      = 1e-8;
-    int      threads    = 1;
-    uint64_t run_start  = 0;
-    // Seconds from the start of anneal(); infinite: none (checked either way).
-    // A worker checks it before each run and every max(1, 1024 / n) sweeps:
-    // past it, the run in progress ends at its current state (still hot) and
-    // runs not yet started are skipped (no final state; the binding reports
-    // NaN energies).
-    double time_limit = std::numeric_limits<double>::infinity();
-};
-
-struct RunStats
-{
-    size_t working_memory_bytes = 0;
-    double wall_seconds         = 0;
-    double initialization_seconds =
-        0;  // Sum of trajectory initialization times.
-    int workers = 0;
-    // Sweeps run, summed over runs; runs cut short by time_limit; runs it
-    // skipped.
-    uint64_t sweeps_done  = 0;
-    uint64_t runs_stopped = 0;
-    uint64_t runs_skipped = 0;
-};
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                         start)
+        .count();
+}
 
 #define QS_STRINGIFY_IMPL(value) #value
 #define QS_STRINGIFY(value)      QS_STRINGIFY_IMPL(value)
@@ -97,4 +75,4 @@ constexpr std::string_view build_info() noexcept
 #undef QS_BUILD_LABEL
 #undef QS_STRINGIFY
 #undef QS_STRINGIFY_IMPL
-}  // namespace annealer
+}  // namespace qs

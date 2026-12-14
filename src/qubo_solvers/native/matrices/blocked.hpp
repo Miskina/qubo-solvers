@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-namespace annealer
+namespace qs
 {
 // Lower tiles occur in block-row order; diagonal tiles contain both halves.
 // Padding and diagonal zeros simplify the addressing but are never visited.
@@ -145,4 +145,4 @@ class BlockedMatrix
     std::vector<row_offset_t> m_offsets;
     size_t                    m_block_size;
 };
-}  // namespace annealer
+}  // namespace qs

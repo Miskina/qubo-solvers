@@ -2,7 +2,7 @@
 #include <matrices/core.hpp>
 #include <state.hpp>
 
-namespace annealer
+namespace qs
 {
 
 template <QuboMatrix Matrix, State StateType>
@@ -33,4 +33,4 @@ double compute_energy(const Matrix& matrix, const StateType& state) noexcept
     }
     return value;
 }
-}  // namespace annealer
+}  // namespace qs

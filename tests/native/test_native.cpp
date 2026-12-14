@@ -1,8 +1,9 @@
 #include <energy.hpp>
 #include <iostream>
 #include <matrices/triangle.hpp>
-#include <solver.hpp>
-using namespace annealer;
+#include <annealer/solver.hpp>
+using namespace qs;
+using namespace qs::annealer;
 static_assert(build_info().starts_with("C++20;"));
 template <class T>
 concept MatrixScalar = requires { typename TriangleMatrix<T>; };

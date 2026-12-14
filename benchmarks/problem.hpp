@@ -6,7 +6,7 @@
 #include <matrices/dense.hpp>
 #include <matrices/triangle.hpp>
 
-namespace annealer::experiment
+namespace qs::experiment
 {
 template <std::floating_point Real>
 struct Problem
@@ -92,4 +92,4 @@ CSRMatrix<Real> csr_matrix(const Problem<Real>& p)
     return CSRMatrix<Real>(p.biases, std::move(values), std::move(offsets),
                            std::move(columns));
 }
-}  // namespace annealer::experiment
+}  // namespace qs::experiment

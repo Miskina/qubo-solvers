@@ -7,7 +7,7 @@
 #include <core.hpp>
 #include <cstring>
 
-namespace annealer::experiment
+namespace qs::experiment
 {
 // A native benchmark logger using the same standard .npy representation.
 class MappedTrace
@@ -79,4 +79,4 @@ class MappedTrace
     size_t m_bytes;
     size_t m_header_bytes;
 };
-}  // namespace annealer::experiment
+}  // namespace qs::experiment

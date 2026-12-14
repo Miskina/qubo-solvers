@@ -9,10 +9,10 @@ import numpy as np
 from qubo_solvers.interface import normal_form, scored
 from qubo_solvers.schedules import initial_temperature
 
-from . import _core
+from qubo_solvers import _native
 
 PCG_COMMIT = "bc39cd76ac3d541e618606bcc6e1e5ba5e5e6aa3"
-build_info = _core.build_info
+build_info = _native.build_info
 
 # Layout split from the CSR vs full crossover (experiments/sa_cpp_timing/LEDGER.md, B10).
 DENSE_MIN_N = 2048
@@ -149,7 +149,7 @@ def _run(
         slots = np.full(num_sweeps + 1, -1, dtype=np.int64)
         slots[sweeps] = np.arange(sweeps.size)
         snapshots = np.empty((sweeps.size, num_runs, num_variables), dtype=np.uint8)
-    stats = _core.run(
+    stats = _native.anneal(
         kind,
         input_data,
         bias,
@@ -159,12 +159,11 @@ def _run(
         trace,
         states,
         final,
-        *(() if snapshots is None else (slots, snapshots)),
+        slots,
+        snapshots,
     )
     if isinstance(trace, np.memmap):
         trace.flush()
-    if limited and "sweeps_done" not in stats:
-        raise RuntimeError("the installed qubo_solvers.annealer._core has no time_limit; rebuild qubo-solvers")
     states_at = None if snapshots is None else {int(t): snapshots[i] for i, t in enumerate(sweeps)}
     return AnnealResult(states, final, trace, stats, states_at)
 
@@ -255,7 +254,7 @@ def anneal(
         _converted_finite(
             h.astype(np.float64) + Q.diagonal().astype(np.float64), precision
         )
-        input_data, kind = Q, "dense_full" if matrix_storage == "full" else "dense"
+        input_data, kind = Q, "full" if matrix_storage == "full" else "dense"
     return _run(
         kind,
         input_data,

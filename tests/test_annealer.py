@@ -161,9 +161,6 @@ class TimeLimitTests(unittest.TestCase):
             self.assertGreaterEqual(st['sweeps_done'], int((~skipped).sum() - st['runs_stopped']) * 400)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 class RecordStatesTests(unittest.TestCase):
     """record_states_at: the states after chosen sweeps, recorded by the per-sweep callback."""
 
@@ -197,3 +194,7 @@ class RecordStatesTests(unittest.TestCase):
             anneal(Q, h, num_sweeps=10, record_states_at=[11])
         with self.assertRaises(AssertionError):
             anneal(Q, h, num_sweeps=10, record_states_at=[5], time_limit=1.0)
+
+
+if __name__ == '__main__':
+    unittest.main()
