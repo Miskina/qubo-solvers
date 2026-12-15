@@ -133,6 +133,8 @@ class TimeLimitTests(unittest.TestCase):
             again = tabu_search(Q, h, num_runs=1, num_moves=moves, seed=2, run_start=int(run))
             np.testing.assert_array_equal(again.states[0], result.states[run])
             self.assertEqual(again.energies[0], result.energies[run])
+        none = tabu_search(Q, h, num_runs=6, num_moves=10, time_limit=1e-6)     # the Python set-up counts: nothing starts
+        self.assertEqual(none.stats["runs_skipped"], 6)
         solution = TabuSearch(num_runs=6, num_moves=10 ** 9, time_limit=0.1).solve(Q, h)
         self.assertGreaterEqual(len(solution.energies), 1)
         self.assertLessEqual(len(solution.energies), 6)

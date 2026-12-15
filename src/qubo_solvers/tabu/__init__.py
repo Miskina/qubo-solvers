@@ -67,7 +67,7 @@ def tabu_search(Q, h=None, *, num_runs, num_moves, seed=0, run_start=0, threads=
 
     tenure, stall_limit, perturb: None takes default_settings(n). checkpoints: strictly increasing move counts in
     [0, num_moves]; the trace holds the incumbent's energy after that many moves, in RAM or, with trace_path, in a new
-    memory-mapped .npy file (an existing file is refused). time_limit: seconds from the start of the native call;
+    memory-mapped .npy file (an existing file is refused). time_limit: seconds from the start of this call;
     checked before each run and every max(1, 1024 // n) moves; past it the run in progress ends with its incumbent
     and runs not started are skipped (NaN energy, zero state, 0 moves). Not with checkpoints. initial_states:
     (num_runs, n) 0/1 start states in place of the random ones (each run's stream still draws its start state, so
@@ -150,6 +150,7 @@ def tabu_search(Q, h=None, *, num_runs, num_moves, seed=0, run_start=0, threads=
     options = dict(num_runs=num_runs, num_moves=num_moves, seed=seed, run_start=run_start, threads=threads,
                    time_limit=float(time_limit), **settings)
     python_setup = time.perf_counter() - setup_start
+    options["time_limit"] = max(0.0, options["time_limit"] - python_setup)  # the native clock starts after the set-up
     native = _native.tabu_search(storage, native_input, np.ascontiguousarray(b, dtype=np.float64), precision, options,
                        initial_states, checkpoints, trace, states, energies, moves_done, restarts)
     if isinstance(trace, np.memmap):
