@@ -27,8 +27,7 @@ class Trajectory
     using Real = typename Matrix::real_type;
 
    public:
-    // A run worker (runs.hpp): every step() is one sweep at the current temperature, which is then multiplied by
-    // `factor`.
+    // The state of one run: every step() is one sweep at the current temperature, which is then multiplied by `factor`.
     Trajectory(const Matrix& matrix, double t_start, double factor)
         : m_matrix(matrix),
           m_state(matrix.num_variables()),
@@ -125,19 +124,52 @@ RunStats anneal(const Matrix& matrix, Options options,
                 OnSample on_sample = NO_OP, OnFinish on_finish = NO_OP,
                 const uint8_t* initial = nullptr)
 {
+    const size_t n = matrix.num_variables();
+    validate_runs(options, n);
     detail::validate_inputs(matrix, options);
-    using Worker        = Trajectory<Matrix, StateType, Policy>;
     const double factor = std::exp(
         (std::log(options.t_end) - std::log(options.t_start)) /
         double(options.num_sweeps));
-    return run_all(
-        options, options.num_sweeps, matrix.num_variables(),
-        matrix.memory_bytes(),
-        [&] { return Worker(matrix, options.t_start, factor); },
-        [&](size_t run, uint64_t step, Worker& worker) noexcept
-        { on_sample(run, size_t(step), worker.state()); },
-        [&](size_t run, Worker& worker) noexcept
-        { on_finish(run, worker.state()); },
-        initial);
+    [[maybe_unused]] const int threads = int(std::min<size_t>(options.threads, options.num_runs));
+    const size_t check_every   = std::max<size_t>(1, 1024 / n);
+    size_t       scratch_bytes = 0;
+    int          workers       = 0;
+    double       init_seconds  = 0;
+    uint64_t     sweeps_done   = 0;
+    uint64_t     runs_stopped  = 0;
+    uint64_t     runs_skipped  = 0;
+    const auto   wall_start    = std::chrono::steady_clock::now();
+    const auto   expired       = [&] { return elapsed(wall_start) >= options.time_limit; };
+#pragma omp parallel num_threads(threads) \
+    reduction(+ : scratch_bytes, workers, init_seconds, sweeps_done, runs_stopped, runs_skipped)
+    {
+        Trajectory<Matrix, StateType, Policy> trajectory(matrix, options.t_start, factor);
+        scratch_bytes += trajectory.memory_bytes();
+        workers += 1;
+#pragma omp for schedule(static)
+        for (size_t run = 0; run < options.num_runs; ++run)
+        {
+            if (expired())
+            {
+                runs_skipped += 1;
+                continue;
+            }
+            const auto start = std::chrono::steady_clock::now();
+            trajectory.initialize(options.seed, options.run_start + run, initial ? initial + run * n : nullptr);
+            init_seconds += elapsed(start);
+            on_sample(run, size_t(0), trajectory.state());
+            size_t sweep = 0;
+            for (; sweep < options.num_sweeps && !(sweep % check_every == 0 && expired()); ++sweep)
+            {
+                trajectory.step();
+                on_sample(run, sweep + 1, trajectory.state());
+            }
+            sweeps_done += sweep;
+            runs_stopped += sweep < options.num_sweeps;
+            on_finish(run, trajectory.state());
+        }
+    }
+    return {matrix.memory_bytes() + scratch_bytes, elapsed(wall_start), init_seconds, workers, sweeps_done,
+            runs_stopped, runs_skipped};
 }
 }  // namespace qs::annealer

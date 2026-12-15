@@ -21,6 +21,8 @@
 // tolerance": `tolerance` = relative_tolerance<Real> * the largest possible |gain| (improvement_scale). Integer
 // coefficients in float64 are exact far beyond that tolerance.
 #include <algorithm>
+#include <callbacks.hpp>
+#include <chrono>
 #include <cmath>
 #include <concepts>
 #include <core.hpp>
@@ -80,8 +82,7 @@ struct Move
     bool   restarted  = false;  // the move ended the stall: a restart followed it
 };
 
-// The scratch state of one run, reinitialized for every run a thread owns: a run worker (runs.hpp) whose step() is
-// one move.
+// The state of one run, reinitialized for every run a thread owns. step() is one move.
 template <QuboMatrix Matrix>
 class Search
 {
@@ -112,7 +113,7 @@ class Search
         m_moves = m_restarts = m_stall = 0;
     }
 
-    // One move; the record is for inspection (the tests), the run driver ignores it.
+    // One move; the record is for inspection (the tests), the search ignores it.
     Move step()
     {
         const auto   index  = int64_t(m_moves);
@@ -269,19 +270,57 @@ void validate(const Matrix& matrix, const Options& options)
     validate_matrix(matrix);
 }
 
-// Runs num_runs searches of num_moves moves (runs.hpp: run_all). on_move(run, moves, search) after the start and
+// Runs num_runs searches of num_moves moves. on_move(run, moves, search) after the start and
 // every move; on_finish(run, search) once per run that started: its incumbent, moves() (below num_moves when the
 // time limit stopped it) and restarts(). Both MUST support concurrent calls for distinct runs.
 template <QuboMatrix Matrix, class OnMove = NoOp, class OnFinish = NoOp>
-    requires StepCallback<OnMove, Search<Matrix>> && RunCallback<OnFinish, Search<Matrix>>
+    requires CallbackFor<OnMove, size_t, uint64_t, Search<Matrix>&> && CallbackFor<OnFinish, size_t, Search<Matrix>&>
 RunStats search(const Matrix& matrix, const Options& options, OnMove on_move = NO_OP, OnFinish on_finish = NO_OP,
                 const uint8_t* initial = nullptr)
 {
-    QS_ASSERT(matrix.num_variables() > 0, "Invalid dimensions");
+    const size_t n = matrix.num_variables();
+    validate_runs(options, n);
     validate(matrix, options);
     const double margin = tolerance(matrix);
-    return run_all(
-        options, options.num_moves, matrix.num_variables(), matrix.memory_bytes(),
-        [&] { return Search<Matrix>(matrix, options.settings, margin); }, on_move, on_finish, initial);
+    [[maybe_unused]] const int threads = int(std::min<size_t>(options.threads, options.num_runs));
+    const uint64_t check_every   = std::max<size_t>(1, 1024 / n);
+    size_t         scratch_bytes = 0;
+    int            workers       = 0;
+    double         init_seconds  = 0;
+    uint64_t       moves_done    = 0;
+    uint64_t       runs_stopped  = 0;
+    uint64_t       runs_skipped  = 0;
+    const auto     wall_start    = std::chrono::steady_clock::now();
+    const auto     expired       = [&] { return elapsed(wall_start) >= options.time_limit; };
+#pragma omp parallel num_threads(threads) \
+    reduction(+ : scratch_bytes, workers, init_seconds, moves_done, runs_stopped, runs_skipped)
+    {
+        Search<Matrix> search(matrix, options.settings, margin);
+        scratch_bytes += search.memory_bytes();
+        workers += 1;
+#pragma omp for schedule(static)
+        for (size_t run = 0; run < options.num_runs; ++run)
+        {
+            if (expired())
+            {
+                runs_skipped += 1;
+                continue;
+            }
+            const auto start = std::chrono::steady_clock::now();
+            search.initialize(options.seed, options.run_start + run, initial ? initial + run * n : nullptr);
+            init_seconds += elapsed(start);
+            on_move(run, uint64_t(0), search);
+            while (search.moves() < options.num_moves && !(search.moves() % check_every == 0 && expired()))
+            {
+                search.step();
+                on_move(run, search.moves(), search);
+            }
+            moves_done += search.moves();
+            runs_stopped += search.moves() < options.num_moves;
+            on_finish(run, search);
+        }
+    }
+    return {matrix.memory_bytes() + scratch_bytes, elapsed(wall_start), init_seconds, workers, moves_done,
+            runs_stopped, runs_skipped};
 }
 }  // namespace qs::tabu

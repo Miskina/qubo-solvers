@@ -15,12 +15,7 @@ sparse) and s an (n, R) tensor in {-1, 1}. Pass one to sb.run_simulated_bifurcat
 """
 import torch
 
-
-def _symmetric_dense(J):
-    """K = J + J^T with zero diagonal, dense (asm:sb-ising-convention: J^SB = -K)."""
-    J = J.to_dense() if J.layout != torch.strided else J
-    K = J + J.T
-    return K - torch.diag(torch.diagonal(K))
+from qubo_solvers.torch_util import symmetric_coupling
 
 
 def sign_readout(x, J=None, h=None):
@@ -31,7 +26,7 @@ def sign_readout(x, J=None, h=None):
 def conditional_readout(x, J, h):
     """def:sb-readout-conditional for every column of x: m = clamp(x, -1, 1); for i = 1..n,
     m_i <- sign(-(K m)_i - h_i) with sign(0) = +1, using the already rounded m_1..m_{i-1}."""
-    K = _symmetric_dense(J).to(device=x.device, dtype=x.dtype)
+    K = symmetric_coupling(J.to_dense() if J.layout != torch.strided else J).to(device=x.device, dtype=x.dtype)
     h = h.to(device=x.device, dtype=x.dtype).reshape(-1)
     m = x.clamp(-1, 1).clone()
     for i in range(m.size(0)):

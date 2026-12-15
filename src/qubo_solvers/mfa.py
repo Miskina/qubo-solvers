@@ -29,8 +29,9 @@ import torch
 import tqdm
 
 from qubo_solvers.interface import qubo_to_ising, scored, spins_to_bits
-from qubo_solvers.sb import DO_NOTHING, as_tensor, eval_ising_energy, symmetric_coupling
+from qubo_solvers.readouts import sign_readout
 from qubo_solvers.schedules import beta_range, schedule_from_array
+from qubo_solvers.torch_util import as_tensor, do_nothing, quadratic_energy, symmetric_coupling
 
 
 def ising_from_qubo(Q):
@@ -44,11 +45,6 @@ def ising_from_qubo(Q):
     h = torch.diagonal(Q) / 2 + W.sum(dim=1) / 4
     const = torch.diagonal(Q).sum() / 2 + W.sum() / 8
     return J, h, float(const)
-
-
-def spin_readout(m):
-    """sign(m) with ties at 0 sent to +1, so the result is always in {-1, 1}."""
-    return torch.where(m < 0, -1.0, 1.0).to(m.dtype)
 
 
 def free_energy(m, K, h, beta):
@@ -72,7 +68,7 @@ def run_mean_field_annealing(
     log_energy=None,
     m0=None,
     init_scale=0.1,
-    sync=DO_NOTHING,
+    sync=do_nothing,
 ):
     """MFA with beta = beta_schedule(step) for step < num_steps. Starts from m0, or from means
     drawn uniformly from [-init_scale, init_scale] (at m = 0 every sample would follow the same
@@ -90,7 +86,7 @@ def run_mean_field_annealing(
         else torch.as_tensor(m0).to(device=device, dtype=K.dtype).clone()
     )
 
-    log_energy = log_energy or DO_NOTHING
+    log_energy = log_energy or do_nothing
     damping_schedule = damping if callable(damping) else (lambda step: damping)
     step_range = (
         tqdm.trange(num_steps, desc="Mean-Field Annealing")
@@ -108,7 +104,7 @@ def run_mean_field_annealing(
             log_energy(m, J, h)
             sync(step)
 
-    return spin_readout(m), m
+    return sign_readout(m), m
 
 
 def geometric_betas(beta_init, beta_max, num_steps):
@@ -197,7 +193,7 @@ def main():
         iterations=4,
         verbose=True,
     )
-    print(",".join(str(e.item()) for e in eval_ising_energy(s, J, h.reshape(-1, 1))))
+    print(",".join(str(e.item()) for e in quadratic_energy(s, J, h)))
 
 
 if __name__ == "__main__":

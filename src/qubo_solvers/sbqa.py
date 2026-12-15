@@ -24,7 +24,9 @@ import numpy as np
 import torch
 
 from qubo_solvers.interface import qubo_to_ising, scored, spins_to_bits
-from qubo_solvers.sb import as_tensor, calculate_c0, get_sol_from_x_torch, symmetric_coupling
+from qubo_solvers.readouts import sign_readout
+from qubo_solvers.sb import calculate_c0
+from qubo_solvers.torch_util import as_tensor, symmetric_coupling
 
 
 def jperp(t: float, beta: float, gamma0: float, alpha: float, R: int) -> float:
@@ -34,7 +36,7 @@ def jperp(t: float, beta: float, gamma0: float, alpha: float, R: int) -> float:
 
 def run_sbqa(J, h, num_steps: int, replicas: int, c0: float, beta: float, alpha: float, gamma0: float,
              delta_t: float, generator: torch.Generator | None = None, coupling: str = 'ternary'):
-    """One repetition: `replicas` coupled trajectories. Returns spins (n, R) in {-1, 0, 1} and positions.
+    """One repetition: `replicas` coupled trajectories. Returns spins (n, R) in {-1, 1} and positions.
 
     coupling='ternary' is the paper's f; coupling='linear' (f(x) = x, a ballistic-SB base) is our extension."""
     K = symmetric_coupling(J)
@@ -56,7 +58,7 @@ def run_sbqa(J, h, num_steps: int, replicas: int, c0: float, beta: float, alpha:
         mask = torch.abs(x) >= 1
         x = torch.where(mask, torch.sign(x), x)
         p[mask] = 0.0
-    return get_sol_from_x_torch(x), x
+    return sign_readout(x), x
 
 
 class SBQA:
@@ -86,7 +88,7 @@ class SBQA:
             generator = torch.Generator(device=self.device).manual_seed(int(rng.integers(2**63)))
             s, _ = run_sbqa(J, f, self.num_steps, self.replicas, c0, beta, alpha, self.gamma0, self.dt,
                             generator=generator, coupling=self.coupling)
-            states.append(spins_to_bits(s.T))
+            states.append(spins_to_bits(s.T.cpu().numpy()))
             drawn.append((float(beta), float(alpha)))
         info = {"steps": self.num_steps, "c0": c0, "dt": self.dt, "gamma0": self.gamma0, "beta_alpha": drawn,
                 "work": self.num_runs * self.replicas * self.num_steps * J.shape[0]}

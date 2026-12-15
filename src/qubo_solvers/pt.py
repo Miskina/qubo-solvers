@@ -31,14 +31,7 @@ from scipy import sparse as sp
 
 from qubo_solvers.interface import normal_form, scored
 from qubo_solvers.schedules import initial_temperature
-
-
-def DO_NOTHING(*args, **kwargs):
-    pass
-
-
-def compute_energy_qubo(x, Q, h):
-    return torch.sum(x * (Q @ x), dim=0) + torch.sum(h * x, dim=0)
+from qubo_solvers.torch_util import do_nothing, quadratic_energy
 
 
 def pt_qubo_sweep(
@@ -51,7 +44,7 @@ def pt_qubo_sweep(
     num_sweeps=100000,
     swap_interval=100,
     sparse=False,
-    log_energy=DO_NOTHING,
+    log_energy=do_nothing,
     generator=None,
 ):
     """generator: a torch.Generator on Q's device for the initial states and every acceptance
@@ -124,7 +117,7 @@ def _pt_qubo_sweep_dense(
     swap_schedule = _build_swap_schedule(temps, num_replicas, num_samples, Q.device)
 
     delta_e = (1 - 2 * x) * (2 * Q @ x + h)
-    E = compute_energy_qubo(x, Q, h)
+    E = quadratic_energy(x, Q, h)
 
     log_energy(x[:, -num_samples:], Q, h)
 
@@ -172,7 +165,7 @@ def _pt_qubo_sweep_sparse(
     swap_schedule = _build_swap_schedule(temps, num_replicas, num_samples, Q.device)
 
     delta_e = (1 - 2 * x) * (2 * Q @ x + h)
-    E = compute_energy_qubo(x, Q, h)
+    E = quadratic_energy(x, Q, h)
 
     # Precompute row offsets as Python ints to avoid repeated GPU→CPU sync in the loop
     crow = Q.crow_indices().tolist()

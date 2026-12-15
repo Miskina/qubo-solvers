@@ -1,6 +1,6 @@
 """Simulated bifurcation with per-spin feedback and swarm coupling (PyTorch, dense or sparse, CPU or GPU).
 
-SB as sb.py: minimize E(s) = s.J.s + h.s, K = J + J^T with zero diagonal (sb.symmetric_coupling), momentum p and
+SB as sb.py: minimize E(s) = s.J.s + h.s, K = J + J^T with zero diagonal (symmetric_coupling), momentum p and
 position s as the columns of (n, trajectories) matrices, symplectic Euler (momentum, then position) with step dt,
 inelastic wall (|s| >= 1 -> s = sign s, p = 0), start s = 0 and p ~ U(-0.1, 0.1), c0 = sb.calculate_c0. The force is
 
@@ -54,7 +54,9 @@ import torch
 
 from qubo_solvers.interface import qubo_to_ising, scored, spins_to_bits
 from qubo_solvers.readouts import sign_readout as readout
-from qubo_solvers.sb import as_tensor, calculate_c0, symmetric_coupling
+from qubo_solvers.sb import calculate_c0
+from qubo_solvers.schedules import linear_pump, schedule_from_array_bounded
+from qubo_solvers.torch_util import as_tensor, quadratic_energy, symmetric_coupling
 
 E_MIN, E_MAX = 0.01, 100.0      # clip of the coupling scale e
 TWIN_EPS = 2e-6                  # twin-trajectory offset of the GbSB Sec. IV diagnostic
@@ -67,17 +69,6 @@ class Run:
     energies: torch.Tensor       # Ising energy of each readout column (R,)
     s: torch.Tensor              # final positions (n, R)
     info: dict = field(default_factory=dict)
-
-
-def ising_energy(J, h, sigma):
-    """H = sigma.J.sigma + h.sigma per column (sb.eval_ising_energy for spins)."""
-    return torch.sum(sigma * (J @ sigma), dim=0) + torch.sum(h.reshape(-1, 1) * sigma, dim=0)
-
-
-def linear_pump(steps):
-    """alpha(m) = m / (steps - 1), sb.schedule_from_array(np.linspace(0, 1, steps))."""
-    a = np.linspace(0, 1, steps)
-    return lambda m: float(a[min(m, steps - 1)])
 
 
 def _trace(J):
@@ -151,7 +142,7 @@ def run_gbsb(J, h, steps, trajectories, c, dt, A, p0=None, s0=None, generator=No
         s = s + dt * p
         s = _wall(s, p)
     sigma = readout(s)
-    return Run(sigma, ising_energy(J, hh, sigma), s, {"P": P})
+    return Run(sigma, quadratic_energy(sigma, J, hh), s, {"P": P})
 
 
 def twin_divergence(J, h, steps, trajectories, c, dt, A, p0=None, s0=None, generator=None, base=None):
@@ -187,7 +178,7 @@ def run_dsb(J, h, steps, trajectories, c0, dt=0.5, a_schedule=None, p0=None, bes
     trJ = _trace(J)
     shape = (n, trajectories)
     device, dtype = K.device, K.dtype
-    a_schedule = linear_pump(steps) if a_schedule is None else a_schedule
+    a_schedule = schedule_from_array_bounded(linear_pump(steps).tolist()) if a_schedule is None else a_schedule
     p = _momenta(shape, K, generator) if p0 is None else _start(p0, shape, K)
     s = torch.zeros(shape, device=device, dtype=dtype)
     c0 = float(c0)
@@ -290,7 +281,7 @@ def run_dsb(J, h, steps, trajectories, c0, dt=0.5, a_schedule=None, p0=None, bes
     if best:
         return Run(best_sigma, H_opt, s, info)
     sigma = readout(s)
-    return Run(sigma, ising_energy(J, hh, sigma), s, info)
+    return Run(sigma, quadratic_energy(sigma, J, hh), s, info)
 
 
 # ------------------------------------------------------------------------------------------------------- solvers

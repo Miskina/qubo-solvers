@@ -115,7 +115,7 @@ class FeedbackTests(unittest.TestCase):
         for field in ('s', 'spins', 'energies'):
             self.assertTrue(torch.equal(getattr(ahc, field), getattr(ctrl, field)), field)
         torch.testing.assert_close(ctrl.s, x, atol=1e-9, rtol=0)
-        final = self.F.ising_energy(J, h, self.F.readout(x))
+        final = self.F.quadratic_energy(self.F.readout(x), J, h)
         self.assertTrue(bool(torch.all(ctrl.energies <= final + 1e-9)))     # best-so-far includes the final state
 
     def test_ahc_feedback_acts_and_stays_clipped(self):
@@ -145,7 +145,7 @@ class FeedbackTests(unittest.TestCase):
 
         def callback(m, s, sigma, H):
             self.assertTrue(torch.equal(sigma, self.F.readout(s)))
-            torch.testing.assert_close(H, self.F.ising_energy(J, h, sigma), atol=1e-9, rtol=0)
+            torch.testing.assert_close(H, self.F.quadratic_energy(sigma, J, h), atol=1e-9, rtol=0)
             steps.append(m)
 
         for options in ({}, {'target': 0.7, 'xi': 0.1}, {'swarm': {'lam': 1.0, 'b': 0.05, 'a': 0.01, 'mode': 'code'}}):

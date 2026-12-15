@@ -32,6 +32,7 @@ Energies in a `Solution` are always recomputed in float64 by `interface.qubo_ene
 
 `dimod_adapter.as_sampler(solver)` goes the other way: any `Solver` as a `dimod.Sampler`.
 `interface` also has `normal_form`, `qubo_to_ising`, `ising_to_qubo`; `schedules` the temperature rules.
+`torch_util` has what the PyTorch solvers share (tensor conversion, symmetric coupling, energies).
 
 ## Using it from another project
 
@@ -56,7 +57,7 @@ src/qubo_solvers/         the Python package (interface, schedules, one module o
   _native*.so             the one C++ extension (built): a function per native solver
   annealer/, tabu/        the native solvers' Python side
   native/                 the C++ sources, not shipped in the wheel; the include root
-    *.hpp, matrices/      shared: matrices, states, gain updates, runs.hpp (the parallel run driver),
+    *.hpp, matrices/      shared: matrices, states, gain updates, runs.hpp (run options, seeding),
                           python.hpp (buffers, options, dispatch), module.cpp (the extension), vendor/pcg
     annealer/, tabu/      each solver's core and its Python binding
 tests/                    Python tests (unittest); test_native.py runs the C++ tests

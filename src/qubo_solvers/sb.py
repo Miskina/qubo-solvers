@@ -1,6 +1,6 @@
 """Simulated bifurcation (ballistic and discrete, dense and sparse) in PyTorch.
 
-Minimizes eval_ising_energy, E(s) = s.J.s + h.s, for any real J. The force is
+Minimizes the Ising energy E(s) = s.J.s + h.s, for any real J. The force is
 -c0 (K x + h) with K = J + J^T and its diagonal set to 0 (symmetric_coupling), the gradient of E
 up to the constant diagonal; calculate_c0 uses the same K. Relative to the bSB/dSB steps of
 formal_models prose/algorithms/02-simulated-bifurcation.md (asm:sb-ising-convention: J^SB = -K, h^SB = -h):
@@ -26,41 +26,15 @@ import torch
 import tqdm
 from math import sqrt
 
-from scipy import sparse
-
 from qubo_solvers.interface import qubo_to_ising, scored, spins_to_bits
 from qubo_solvers.readouts import sign_readout
 from qubo_solvers.schedules import linear_pump, schedule_from_array, schedule_from_array_bounded  # noqa: F401 (re-exported)
-
-
-def DO_NOTHING(*args, **kwargs):
-    """Default of the callback arguments (log_energy, sync)."""
+from qubo_solvers.torch_util import as_tensor, do_nothing, quadratic_energy, symmetric_coupling
 
 
 def _stopped(info, step):
     if info is not None:
         info.update(steps=step, t_stop=time.perf_counter())
-
-
-def symmetric_coupling(J):
-    """K = J + J^T with the diagonal set to 0 (dense, or sparse COO/CSR -> CSR)."""
-    if J.is_sparse or J.layout == torch.sparse_csr:
-        K = (J.to_sparse_coo() + J.to_sparse_coo().t()).coalesce()
-        i = K.indices()
-        off = i[0] != i[1]
-        return torch.sparse_coo_tensor(i[:, off], K.values()[off], K.shape, is_coalesced=True,
-                                       check_invariants=False).to_sparse_csr()
-    K = J + J.T
-    return K - torch.diag(torch.diagonal(K))
-
-
-def get_sol_from_x_torch(x):
-    return torch.sign(x).cpu().numpy()
-
-
-def eval_ising_energy(s, J, h):
-    s = torch.sign(s)
-    return torch.sum(s * (J @ s), axis=0) + torch.sum(h * s, axis=0)
 
 
 def run_ballistic_simulated_bifurcation_sparse(
@@ -75,7 +49,7 @@ def run_ballistic_simulated_bifurcation_sparse(
     verbose=True,
     log_energy=None,
     p0=None,
-    sync=DO_NOTHING,  # called as sync(step) after every step, e.g. a periodic torch.cuda.synchronize
+    sync=do_nothing,  # called as sync(step) after every step, e.g. a periodic torch.cuda.synchronize
     deadline=math.inf,
     info=None,
 ):
@@ -93,7 +67,7 @@ def run_ballistic_simulated_bifurcation_sparse(
     p = torch.rand(shape, device=device, requires_grad=False, dtype=K.dtype) * 0.2 - 0.1 if p0 is None else torch.as_tensor(p0).to(device=device, dtype=K.dtype).clone()
     s = torch.zeros(shape, device=device, requires_grad=False, dtype=K.dtype)
 
-    log_energy = log_energy or DO_NOTHING
+    log_energy = log_energy or do_nothing
     step_range = (
         tqdm.trange(num_steps, desc="Sparse Simulated Bifurcation")
         if verbose
@@ -120,7 +94,7 @@ def run_ballistic_simulated_bifurcation_sparse(
         log_energy(s, J, h)
         sync(step)
 
-    return torch.sign(s), s
+    return sign_readout(s), s
 
 
 def run_discrete_simulated_bifurcation_sparse(
@@ -135,7 +109,7 @@ def run_discrete_simulated_bifurcation_sparse(
     verbose=True,
     log_energy=None,
     p0=None,
-    sync=DO_NOTHING,  # called as sync(step) after every step, e.g. a periodic torch.cuda.synchronize
+    sync=do_nothing,  # called as sync(step) after every step, e.g. a periodic torch.cuda.synchronize
     deadline=math.inf,
     info=None,
 ):
@@ -155,7 +129,7 @@ def run_discrete_simulated_bifurcation_sparse(
     p = torch.rand(shape, device=device, requires_grad=False, dtype=K.dtype) * 0.2 - 0.1 if p0 is None else torch.as_tensor(p0).to(device=device, dtype=K.dtype).clone()
     s = torch.zeros(shape, device=device, requires_grad=False, dtype=K.dtype)
 
-    log_energy = log_energy or DO_NOTHING
+    log_energy = log_energy or do_nothing
     step_range = (
         tqdm.trange(num_steps, desc="Sparse Simulated Bifurcation")
         if verbose
@@ -182,7 +156,7 @@ def run_discrete_simulated_bifurcation_sparse(
         log_energy(s, J, h)
         sync(step)
 
-    return torch.sign(s), s
+    return sign_readout(s), s
 
 
 def run_ballistic_simulated_bifurcation(
@@ -197,7 +171,7 @@ def run_ballistic_simulated_bifurcation(
     verbose=True,
     log_energy=None,
     p0=None,
-    sync=DO_NOTHING,  # called as sync(step) after every step, e.g. a periodic torch.cuda.synchronize
+    sync=do_nothing,  # called as sync(step) after every step, e.g. a periodic torch.cuda.synchronize
     deadline=math.inf,
     info=None,
 ):
@@ -208,7 +182,7 @@ def run_ballistic_simulated_bifurcation(
     p = torch.rand(shape, device=device, requires_grad=False, dtype=K.dtype) * 0.2 - 0.1 if p0 is None else torch.as_tensor(p0).to(device=device, dtype=K.dtype).clone()
     s = torch.zeros(shape, device=device, requires_grad=False, dtype=K.dtype)
 
-    log_energy = log_energy or DO_NOTHING
+    log_energy = log_energy or do_nothing
     step_range = (
         tqdm.trange(num_steps, desc="Simulated Bifurcation step")
         if verbose
@@ -231,7 +205,7 @@ def run_ballistic_simulated_bifurcation(
             p += delta_t * heat * p_prev
         log_energy(s, J, h)
         sync(step)
-    return get_sol_from_x_torch(s), s
+    return sign_readout(s), s
 
 
 def run_discrete_simulated_bifurcation(
@@ -246,7 +220,7 @@ def run_discrete_simulated_bifurcation(
     verbose=True,
     log_energy=None,
     p0=None,
-    sync=DO_NOTHING,  # called as sync(step) after every step, e.g. a periodic torch.cuda.synchronize
+    sync=do_nothing,  # called as sync(step) after every step, e.g. a periodic torch.cuda.synchronize
     deadline=math.inf,
     info=None,
 ):
@@ -257,7 +231,7 @@ def run_discrete_simulated_bifurcation(
     p = torch.rand(shape, device=device, requires_grad=False, dtype=K.dtype) * 0.2 - 0.1 if p0 is None else torch.as_tensor(p0).to(device=device, dtype=K.dtype).clone()
     s = torch.zeros(shape, device=device, requires_grad=False, dtype=K.dtype)
 
-    log_energy = log_energy or DO_NOTHING
+    log_energy = log_energy or do_nothing
     step_range = (
         tqdm.trange(num_steps, desc="Simulated Bifurcation step")
         if verbose
@@ -280,7 +254,7 @@ def run_discrete_simulated_bifurcation(
             p += delta_t * heat * p_prev
         log_energy(s, J, h)
         sync(step)
-    return get_sol_from_x_torch(s), s
+    return sign_readout(s), s
 
 
 def run_simulated_bifurcation(J, h, num_steps, num_samples, a_schedule, c0, variant='ballistic',
@@ -311,20 +285,6 @@ def calculate_c0(J, h=None):
         h_contrib = torch.sum(h**2)
     J_brak = torch.sqrt((torch.sum(K**2) + h_contrib) / (N * (N - 1)))
     return 0.5 / (J_brak * sqrt(N))
-
-
-def as_tensor(A, device="cpu", dtype=torch.float32):
-    """numpy array or scipy sparse matrix -> torch tensor (dense, or sparse CSR) on the device."""
-    if sparse.issparse(A):
-        A = sparse.csr_array(A)
-        return torch.sparse_csr_tensor(
-            torch.from_numpy(A.indptr.astype(np.int64)),
-            torch.from_numpy(A.indices.astype(np.int64)),
-            torch.from_numpy(A.data).to(dtype),
-            size=A.shape,
-            device=device,
-        )
-    return torch.as_tensor(np.asarray(A)).to(device=device, dtype=dtype)
 
 
 class SB:
@@ -382,7 +342,7 @@ def main():
     )
 
     def _log_energy(s, J, h):
-        energy_tensor = eval_ising_energy(s, J, h).detach()
+        energy_tensor = quadratic_energy(torch.sign(s), J, h).detach()
         print(",".join(map(lambda t: str(t.item()), energy_tensor)))
 
     x, x_f = run_ballistic_simulated_bifurcation_sparse(

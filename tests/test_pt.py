@@ -11,7 +11,8 @@ except ImportError:
 
 if torch is not None:
     from qubo_solvers.interface import Solver, normal_form
-    from qubo_solvers.pt import PT, compute_energy_qubo, initial_temperature, pt_qubo_sweep
+    from qubo_solvers.pt import PT, initial_temperature, pt_qubo_sweep
+    from qubo_solvers.torch_util import quadratic_energy
 
 
 def problem(n, seed, density=1.0):
@@ -98,7 +99,7 @@ class ParallelTemperingTests(unittest.TestCase):
             swap = pt._swap_replicas
 
             def consistent(x, delta_e, E):
-                np.testing.assert_allclose(E.numpy(), compute_energy_qubo(x, Qt, ht).numpy(), atol=1e-9)
+                np.testing.assert_allclose(E.numpy(), quadratic_energy(x, Qt, ht).numpy(), atol=1e-9)
                 np.testing.assert_allclose(delta_e.numpy(), ((1 - 2 * x) * (2 * Qt @ x + ht)).numpy(), atol=1e-9)
 
             def checked_swap(x, delta_e, E, schedule, generator=None):
@@ -113,7 +114,7 @@ class ParallelTemperingTests(unittest.TestCase):
                 x = pt_qubo_sweep(
                     Qt, ht.ravel(), num_samples=num_samples, T_min=0.3, T_max=20.0, num_replicas=num_replicas,
                     num_sweeps=12, swap_interval=3, sparse=sparse, generator=torch.Generator().manual_seed(2),
-                    log_energy=lambda x, Q, h: trace.append(compute_energy_qubo(x, Q, h).clone()),
+                    log_energy=lambda x, Q, h: trace.append(quadratic_energy(x, Q, h).clone()),
                 )
             finally:
                 pt._swap_replicas = swap
@@ -122,11 +123,11 @@ class ParallelTemperingTests(unittest.TestCase):
             self.assertEqual(tuple(x.shape), (9, num_samples))
             self.assertTrue(((x == 0) | (x == 1)).all())
             # The last exchange round is the last thing the run does: its cold energies are the readout's.
-            np.testing.assert_allclose(seen[-1][cold].numpy(), compute_energy_qubo(x, Qt, ht).numpy(), atol=1e-9)
-            np.testing.assert_allclose(trace[-1].numpy(), compute_energy_qubo(x, Qt, ht).numpy(), atol=1e-12)
+            np.testing.assert_allclose(seen[-1][cold].numpy(), quadratic_energy(x, Qt, ht).numpy(), atol=1e-9)
+            np.testing.assert_allclose(trace[-1].numpy(), quadratic_energy(x, Qt, ht).numpy(), atol=1e-12)
             states = x.T.numpy()
             np.testing.assert_allclose(
-                compute_energy_qubo(x, Qt, ht).numpy(),
+                quadratic_energy(x, Qt, ht).numpy(),
                 np.einsum('ri,ij,rj->r', states, Q, states) + states @ h, atol=1e-9,
             )
 
