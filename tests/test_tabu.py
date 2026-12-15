@@ -1,5 +1,5 @@
-"""The tabu search (qubo_solvers.tabu), against TABU_SOLVER_SPEC.md section 6. Tests 2 (gains against a from-scratch
-computation) and 7 (the tabu rule on a move log) need the internals and are in tests/native/test_tabu.cpp."""
+"""The tabu search (qubo_solvers.tabu). The gains, the tabu rule and the elite memory need the internals and are checked in
+tests/native/test_tabu.cpp."""
 import itertools
 import math
 import tempfile
@@ -144,11 +144,12 @@ class SettingsTests(unittest.TestCase):
     """Spec test 6: tenure 0 without restarts settles into a descent-then-cycle; invalid arguments raise."""
 
     def test_defaults(self):
-        self.assertEqual(default_settings(200), {"tenure": 20, "stall_limit": 2000, "perturb": 20})
-        self.assertEqual(default_settings(1), {"tenure": 0, "stall_limit": 10, "perturb": 1})
+        fixed = {"tenure_random": 0, "elite_size": 8, "frequency_weight": 0.3, "rank_exponent": 1.2}
+        self.assertEqual(default_settings(200), {"tenure": 20, "stall_limit": 4000, "perturb": 50, **fixed})
+        self.assertEqual(default_settings(1), {"tenure": 0, "stall_limit": 20, "perturb": 1, **fixed})
         Q, h = dense_instance(40, 12)
         stats = tabu_search(Q, h, num_runs=1, num_moves=1).stats
-        self.assertEqual({k: stats[k] for k in ("tenure", "stall_limit", "perturb")}, default_settings(40))
+        self.assertEqual({k: stats[k] for k in default_settings(40)}, default_settings(40))
         one = tabu_search(np.array([[-1.0]]), None, num_runs=2, num_moves=5)
         np.testing.assert_array_equal(one.energies, [-1.0, -1.0])
 
@@ -156,17 +157,18 @@ class SettingsTests(unittest.TestCase):
         Q, h = dense_instance(40, 13)
         S, b = normal_form(Q, h)
         for seed in range(4):
-            result = tabu_search(Q, h, num_runs=3, num_moves=2000, seed=seed, tenure=0, stall_limit=10 ** 12)
+            result = tabu_search(Q, h, num_runs=3, num_moves=2000, seed=seed, tenure=0, tenure_random=0, stall_limit=10 ** 12)
             self.assertTrue(np.all(result.stats["restarts"] == 0))
             for x in result.states.astype(float):
                 gains = (1 - 2 * x) * (b + 2 * S @ x)
                 self.assertTrue(np.all(gains >= -1e-9))                 # the incumbent is a one-flip local minimum
-            same(self, result, tabu_search(Q, h, num_runs=3, num_moves=2000, seed=seed, tenure=0, stall_limit=10 ** 12))
+            same(self, result, tabu_search(Q, h, num_runs=3, num_moves=2000, seed=seed, tenure=0, tenure_random=0, stall_limit=10 ** 12))
 
     def test_invalid_arguments(self):
         Q, h = dense_instance(10, 14)
         base = dict(num_runs=2, num_moves=10)
         for bad in (dict(tenure=10), dict(tenure=-1), dict(perturb=0), dict(perturb=11), dict(stall_limit=0),
+                    dict(elite_size=0), dict(tenure_random=-1), dict(frequency_weight=-1), dict(rank_exponent=math.nan), dict(alpha=1),
                     dict(num_runs=0), dict(num_moves=-1), dict(threads=0), dict(precision="float16"),
                     dict(matrix_storage="triangle"), dict(checkpoints=[5, 3]), dict(checkpoints=[0, 11]),
                     dict(checkpoints=[0, 10], time_limit=1.0), dict(trace_path="x.npy"), dict(time_limit=math.nan),
@@ -178,6 +180,17 @@ class SettingsTests(unittest.TestCase):
             tabu_search(np.array([[np.inf]]), None, **base)
 
 
+class SmallInstanceTests(unittest.TestCase):
+    def test_every_size(self):
+        """n up to 14, where tenure + rand(1..10) can reach n: the optimum, and no move without a free variable."""
+        for n in range(1, 15):
+            Q, h = dense_instance(n, 100 + n)
+            result = tabu_search(Q, h, num_runs=8, num_moves=3000, seed=n)
+            np.testing.assert_allclose(result.energies, optimum(Q, h), rtol=0, atol=1e-9)
+            paper = tabu_search(Q, h, num_runs=8, num_moves=3000, seed=n, tenure=0, tenure_random=10)
+            np.testing.assert_allclose(paper.energies, optimum(Q, h), rtol=0, atol=1e-9)
+
+
 class SolverTests(unittest.TestCase):
     def test_solver(self):
         rng = np.random.default_rng(3)
@@ -186,7 +199,7 @@ class SolverTests(unittest.TestCase):
         Q[rng.random((n, n)) < 0.4] = 0
         solver = TabuSearch(num_runs=16, num_moves=2000)
         self.assertIsInstance(solver, Solver)
-        self.assertEqual(solver.name, "tabu1")
+        self.assertEqual(solver.name, "d2ts")
         for q in (Q, sparse.csr_array(Q)):
             solution = solver.solve(q, h, seed=1)
             self.assertEqual((solution.states.shape, solution.states.dtype), ((16, n), np.uint8))

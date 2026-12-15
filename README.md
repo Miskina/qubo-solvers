@@ -19,7 +19,7 @@ Energies in a `Solution` are always recomputed in float64 by `interface.qubo_ene
 | Solver | Module | Algorithm | Needs |
 |---|---|---|---|
 | `SA` | `annealer` | C++ simulated annealing (OpenMP over runs) | – |
-| `TabuSearch` | `tabu` | C++ one-flip tabu search with restarts, stopped by a number of moves; reproducible, and a run of N moves is the prefix of every longer one (OpenMP over runs) | – |
+| `TabuSearch` | `tabu` | C++ diversification-driven tabu search (D²TS; Glover, Lü, Hao 2010; tenure of Palubeckis 2006), stopped by a number of moves; reproducible, and a run of N moves is the prefix of every longer one (OpenMP over runs) | – |
 | `SB` | `sb` | ballistic / discrete simulated bifurcation, heated SB | `torch` extra |
 | `MFA` | `mfa` | mean-field annealing | `torch` extra |
 | `GbSB` | `sb_feedback` | generalized bSB: a pump per spin with feedback (Goto et al. 2026) | `torch` extra |

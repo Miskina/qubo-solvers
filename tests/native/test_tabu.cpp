@@ -1,6 +1,7 @@
 // Native checks of the tabu search (tabu.hpp) that need its internals: the incremental gains and energy against a
 // from-scratch computation after random sequences of moves and restarts (spec test 2), the tabu rule on a recorded
 // move log (spec test 7), and dense against CSR storage, bitwise.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <matrices/csr.hpp>
@@ -115,7 +116,7 @@ void test_gains(bool integer)
         const Problem p      = random_problem(40, 0.3, integer, seed);
         const auto    matrix = dense<double>(p);
         // A short stall limit: many restarts among the moves.
-        tabu::Search<DenseMatrix<double>> search(matrix, {3, 15, 4},
+        tabu::Search<DenseMatrix<double>> search(matrix, {1, 4, 15, 4},
                                                  tabu::relative_tolerance<double> * tabu::improvement_scale(matrix));
         search.initialize(11, seed, nullptr);
         uint64_t restarts = 0;
@@ -139,40 +140,119 @@ void test_gains(bool integer)
 
 void test_tabu_rule()
 {
-    for (size_t tenure : {0, 1, 5, 12})
+    for (size_t tenure : {0, 1, 5, 12, 25})
     {
         const Problem p      = random_problem(30, 0.5, true, 100 + tenure);
         const auto    matrix = dense<double>(p);
-        tabu::Search<DenseMatrix<double>> search(matrix, {tenure, 40, 3},
+        tabu::Search<DenseMatrix<double>> search(matrix, {tenure, tenure == 0 ? 0u : 10u, 40, 3},
                                                  tabu::relative_tolerance<double> * tabu::improvement_scale(matrix));
         search.initialize(5, tenure, nullptr);
-        std::vector<int64_t> last(p.n, -1);  // move index of the last flip since the last restart
+        std::vector<int64_t> last(p.n, -1);  // last move the variable is tabu, since the last restart
+        size_t               shortest = p.n, longest = 0;
         size_t               aspirations = 0;
         for (int64_t t = 0; t < 5000; ++t)
         {
-            const double incumbent = search.best_energy();  // integer coefficients: exact
+            const double incumbent = search.round_energy();  // integer coefficients: exact
             const auto   move      = search.step();
             const size_t i         = move.variable;
-            // flipped at move t0, the variable is tabu for moves t0 + 1, ..., t0 + tenure
-            const bool tabu = last[i] >= 0 && t <= last[i] + int64_t(tenure);
+            // flipped at move t0, the variable is tabu for moves t0 + 1, ..., t0 + its tenure
+            const bool tabu = t <= last[i];
+            shortest        = std::min(shortest, move.tenure);
+            longest         = std::max(longest, move.tenure);
             check(tabu == move.aspiration, "aspiration flag is the tabu status", size_t(t), i);
             if (tabu)
             {
                 ++aspirations;
-                check(search.energy() < incumbent && move.improved, "a tabu variable flips only to beat the incumbent",
+                check(search.energy() < incumbent && move.improved, "a tabu variable flips only to beat the best of the round",
                       size_t(t), i);
             }
-            last[i] = t;
+            last[i] = t + int64_t(move.tenure);
             if (move.restarted)
             {
                 std::fill(last.begin(), last.end(), -1);
             }
         }
+        check(shortest == (tenure ? tenure + 1 : 0) && longest == (tenure ? std::min(tenure + 10, p.n - 1) : 0),
+              "tenure + rand(1..10), at most n - 1", shortest, longest);
         if (tenure == 0)
         {
             check(aspirations == 0, "tenure 0 has no tabu variables", aspirations);
         }
     }
+}
+
+// Replays Algorithm 1 beside the search: the elite memory, the start of every round and the flip counts.
+void test_diversification(uint64_t seed, size_t& filled, size_t& replaced, size_t& repeated)
+{
+    const size_t  flipped = 15;
+    const Problem p       = random_problem(60, 0.6, true, seed);
+    const auto    matrix  = dense<double>(p);
+    const double  margin  = tabu::relative_tolerance<double> * tabu::improvement_scale(matrix);
+    tabu::Search<DenseMatrix<double>> search(matrix, {0, 10, 12, flipped, 4}, margin);
+    search.initialize(8, seed, nullptr);
+    std::vector<ByteState> elite;
+    std::vector<double>    energies;
+    std::vector<uint64_t>  flips(p.n, 0);
+    ByteState              before = search.state(), best = search.state();
+    double                 round = search.energy(), overall = search.energy();
+    for (size_t t = 0; t < 20000; ++t)
+    {
+        before          = search.state();
+        const auto move = search.step();
+        ++flips[move.variable];
+        if (!move.restarted)
+        {
+            if (search.energy() < round)
+            {
+                round = search.energy();
+                best  = search.state();
+            }
+            continue;
+        }
+        overall = std::min(overall, round);
+        bool known = false;
+        for (const auto& e : elite)
+        {
+            known = known || e == best;
+        }
+        repeated += known;
+        if (!known && elite.size() < 4)
+        {
+            elite.push_back(best);
+            energies.push_back(round);
+        }
+        else if (!known)
+        {
+            const size_t worst = size_t(std::max_element(energies.begin(), energies.end()) - energies.begin());
+            if (round < energies[worst])
+            {
+                elite[worst]    = best;
+                energies[worst] = round;
+                ++replaced;
+            }
+        }
+        check(search.elite().size() == elite.size(), "elite size", t, elite.size());
+        bool from_elite = false;
+        for (size_t k = 0; k < elite.size() && k < search.elite().size(); ++k)
+        {
+            check(search.elite()[k].state == elite[k] && search.elite()[k].energy == energies[k], "elite memory", t, k);
+            size_t distance = 0;
+            for (size_t i = 0; i < p.n; ++i)
+            {
+                distance += elite[k].get(i) != search.state().get(i);
+            }
+            from_elite = from_elite || distance == flipped;
+        }
+        check(from_elite, "a round starts `perturb` flips from an elite state", t);
+        check(search.best_energy() == overall, "best of all rounds", t);
+        round = search.energy();
+        best  = search.state();
+    }
+    for (size_t i = 0; i < p.n; ++i)
+    {
+        check(search.flips()[i] == flips[i], "flip counts", i);
+    }
+    filled += elite.size() == 4;
 }
 
 void test_dense_csr_bitwise()
@@ -184,8 +264,8 @@ void test_dense_csr_bitwise()
         const auto    b = csr<double>(p);
         const double  tolerance = tabu::relative_tolerance<double> * tabu::improvement_scale(a);
         check(tolerance == tabu::relative_tolerance<double> * tabu::improvement_scale(b), "same tolerance");
-        tabu::Search<DenseMatrix<double>> x(a, {6, 80, 5}, tolerance);
-        tabu::Search<CSRMatrix<double>>   y(b, {6, 80, 5}, tolerance);
+        tabu::Search<DenseMatrix<double>> x(a, {2, 10, 80, 5}, tolerance);
+        tabu::Search<CSRMatrix<double>>   y(b, {2, 10, 80, 5}, tolerance);
         x.initialize(3, 9, nullptr);
         y.initialize(3, 9, nullptr);
         for (size_t step = 0; step < 4000; ++step)
@@ -209,6 +289,13 @@ int main()
     test_gains(true);
     test_gains(false);
     test_tabu_rule();
+    size_t filled = 0, replaced = 0, repeated = 0;
+    for (uint64_t seed = 0; seed < 10; ++seed)
+    {
+        test_diversification(seed, filled, replaced, repeated);
+    }
+    check(filled > 0 && replaced > 0 && repeated > 0, "the memory filled, replaced and met known states", filled, replaced);
+    std::printf("elite memory: filled in %zu of 10 runs, %zu replacements, %zu known states\n", filled, replaced, repeated);
     test_dense_csr_bitwise();
     if (failures)
     {

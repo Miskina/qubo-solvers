@@ -1,14 +1,17 @@
-"""One-flip tabu search with restarts, stopped by a number of moves (C++ core, OpenMP over runs).
+"""Diversification-driven tabu search (D2TS; Glover, Lu, Hao 2010, 4OR 8, 239-253), stopped by a number of moves (C++
+core, OpenMP over runs).
 
-Minimises x.Q.x + h.x over x in {0, 1}^n. Algorithm (native/tabu.hpp): every move flips the non-tabu variable with
-the smallest flip gain (uphill if none is downhill; ties uniformly at random), or a tabu one whose flip beats the
-run's incumbent (aspiration); a flipped variable is tabu for the next `tenure` moves. After `stall_limit` moves
-without a new incumbent the run restarts from its incumbent with `perturb` distinct variables flipped. A run's
-result is its incumbent (best state found), not its last state.
+Minimises x.Q.x + h.x over x in {0, 1}^n. Algorithm (native/tabu/tabu.hpp): every move flips the non-tabu variable with
+the smallest flip gain (uphill if none is downhill; ties uniformly at random), or a tabu one whose flip beats the best
+state of the round (aspiration); a flipped variable is tabu for the next `tenure` moves (plus
+rand(1..tenure_random), if given). A round
+ends after `stall_limit` moves that did not improve its best state, which then may enter a memory of the `elite_size`
+best states. The next round starts from a random state of that memory with `perturb` variables flipped, preferring those
+on which the memory disagrees and those flipped seldom. A run's result is the best state it found, not its last.
 
 The length of a run is its number of moves, never a time, and nothing in a run depends on that number: the run of
-N moves is the first N moves of every longer run with the same seed. So one call with `checkpoints` gives the
-incumbent's energy after every checkpoint's number of moves, and equals separate calls of those lengths.
+N moves is the first N moves of every longer run with the same seed. So one call with `checkpoints` gives the best
+energy so far after every checkpoint's number of moves, and equals separate calls of those lengths.
 
 Reproducibility: run r draws from its own PCG32 stream seeded by (seed, run_start + r) as in the annealer, so a run
 is bitwise the same whatever num_runs, run_start, threads and matrix storage (dense 'full' or 'csr', chosen as
@@ -45,8 +48,11 @@ class TabuResult(NamedTuple):
 
 
 def default_settings(n: int) -> dict:
-    """tenure min(20, n // 4), stall_limit 10 n, perturb max(1, n // 10)."""
-    return {"tenure": min(20, n // 4), "stall_limit": 10 * n, "perturb": max(1, n // 10)}
+    """D2TS's Table 1 (cutoff 20 n, n/4 variables flipped, 8 elite states, score weight 0.3, rank exponent 1.2) with the
+    tenure min(20, n/4) of Palubeckis 2006 (Informatica 17(2), after Beasley 1998). D2TS's own, n/100 + rand(1..10) (tenure
+    n // 100, tenure_random 10), was set on n >= 2,500 and is shorter at small n."""
+    return {"tenure": min(20, n // 4), "tenure_random": 0, "stall_limit": 20 * n, "perturb": max(1, n // 4), "elite_size": 8,
+            "frequency_weight": 0.3, "rank_exponent": 1.2}
 
 
 def _integer(name, value, low, high=None):
@@ -60,12 +66,11 @@ def _integer(name, value, low, high=None):
     return value
 
 
-def tabu_search(Q, h=None, *, num_runs, num_moves, seed=0, run_start=0, threads=1, tenure=None, stall_limit=None,
-                perturb=None, precision="float64", checkpoints=None, trace_path=None, time_limit=math.inf,
-                initial_states=None, matrix_storage=None) -> TabuResult:
+def tabu_search(Q, h=None, *, num_runs, num_moves, seed=0, run_start=0, threads=1, precision="float64", checkpoints=None,
+                trace_path=None, time_limit=math.inf, initial_states=None, matrix_storage=None, **settings) -> TabuResult:
     """num_runs runs of num_moves moves each (0: the result is the start state).
 
-    tenure, stall_limit, perturb: None takes default_settings(n). checkpoints: strictly increasing move counts in
+    settings: any of default_settings(n), which gives the others. checkpoints: strictly increasing move counts in
     [0, num_moves]; the trace holds the incumbent's energy after that many moves, in RAM or, with trace_path, in a new
     memory-mapped .npy file (an existing file is refused). time_limit: seconds from the start of this call;
     checked before each run and every max(1, 1024 // n) moves; past it the run in progress ends with its incumbent
@@ -100,11 +105,16 @@ def tabu_search(Q, h=None, *, num_runs, num_moves, seed=0, run_start=0, threads=
         raise ValueError("the QUBO has no variables")
     if not (np.isfinite(b).all() and np.isfinite(S.data if sparse.issparse(S) else S).all()):
         raise ValueError("coefficients must be finite")
-    settings = default_settings(n)
-    for name, value, low, high in (("tenure", tenure, 0, n - 1), ("stall_limit", stall_limit, 1, None),
-                                   ("perturb", perturb, 1, n)):
-        if value is not None:
-            settings[name] = _integer(name, value, low, high)
+    if unknown := set(settings) - set(default_settings(n)):
+        raise ValueError(f"unknown settings {sorted(unknown)}")
+    settings = {**default_settings(n), **settings}
+    for name, low, high in (("tenure", 0, n - 1), ("tenure_random", 0, 2**31), ("stall_limit", 1, None), ("perturb", 1, n),
+                            ("elite_size", 1, 2**31)):
+        settings[name] = _integer(name, settings[name], low, high)
+    for name in ("frequency_weight", "rank_exponent"):
+        settings[name] = float(settings[name])
+        if not (settings[name] >= 0 and math.isfinite(settings[name])):
+            raise ValueError(f"{name} must be finite and >= 0, got {settings[name]}")
 
     if checkpoints is not None:
         checkpoints = np.asarray(checkpoints)
@@ -169,20 +179,19 @@ def tabu_search(Q, h=None, *, num_runs, num_moves, seed=0, run_start=0, threads=
 
 class TabuSearch:
     """tabu_search as a qubo_solvers Solver: num_runs runs of num_moves moves; the incumbents of the runs that
-    started are reported. Settings None take default_settings(n). Not D-Wave's tabu (dimod_adapter.Tabu), which
+    started are reported. settings as tabu_search. Not D-Wave's tabu (dimod_adapter.Tabu), which
     stops on a time."""
-    name = "tabu1"
+    name = "d2ts"
 
-    def __init__(self, num_runs=32, num_moves=10_000, threads=1, tenure=None, stall_limit=None, perturb=None,
-                 precision="float64", time_limit=math.inf, matrix_storage=None):
+    def __init__(self, num_runs=32, num_moves=10_000, threads=1, precision="float64", time_limit=math.inf,
+                 matrix_storage=None, **settings):
         self.num_runs, self.num_moves, self.threads = num_runs, num_moves, threads
-        self.tenure, self.stall_limit, self.perturb = tenure, stall_limit, perturb
         self.precision, self.time_limit, self.matrix_storage = precision, time_limit, matrix_storage
+        self.settings = settings
 
     def solve(self, Q, h=None, *, seed=0):
         result = tabu_search(Q, h, num_runs=self.num_runs, num_moves=self.num_moves, seed=seed, threads=self.threads,
-                             tenure=self.tenure, stall_limit=self.stall_limit, perturb=self.perturb,
                              precision=self.precision, time_limit=self.time_limit,
-                             matrix_storage=self.matrix_storage)
+                             matrix_storage=self.matrix_storage, **self.settings)
         done = ~np.isnan(result.energies)
         return scored(Q, h, result.states[done], result.stats)

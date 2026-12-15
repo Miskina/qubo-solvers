@@ -61,6 +61,8 @@ class ByteState
     {
     }
 
+    bool operator==(const ByteState&) const = default;
+
     void clear() noexcept
     {
         std::fill(m_values.begin(), m_values.end(), 0);

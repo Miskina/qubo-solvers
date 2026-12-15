@@ -16,8 +16,12 @@ Options options_from(PyObject* dict)
     static_cast<RunOptions&>(o) = run_options(dict);
     o.num_moves                 = integer_option(dict, "num_moves");
     o.settings.tenure           = integer_option(dict, "tenure");
+    o.settings.tenure_random    = integer_option(dict, "tenure_random");
     o.settings.stall_limit      = integer_option(dict, "stall_limit");
     o.settings.perturb          = integer_option(dict, "perturb");
+    o.settings.elite_size       = integer_option(dict, "elite_size");
+    o.settings.frequency_weight = real_option(dict, "frequency_weight");
+    o.settings.rank_exponent    = real_option(dict, "rank_exponent");
     return o;
 }
 
