@@ -91,3 +91,7 @@ QS_PREFETCH_LOCALITY=LOW QS_NATIVE_ARCH=ON uv sync --all-extras
 ```
 
 `qubo_solvers.annealer.build_info()` reports what was built. With plain CMake they are `-D` options.
+
+## Licence
+
+MIT, see `LICENSE`.
